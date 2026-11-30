@@ -147,12 +147,21 @@ function scheduleLabel(view: DiaryScheduleView | undefined) {
   return '定时准备中'
 }
 
+/** `9月2日 23:00` in local time; keeps the popover readable next to a cron. */
+function runStamp(ts: number) {
+  const date = new Date(ts)
+  if (Number.isNaN(date.getTime())) return '时间未知'
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${time}`
+}
+
 function ScheduleControl(props: { presetId: string; disabled: boolean }) {
   const view = useLive('diary.schedule', { presetId: props.presetId })
   const data = view.data
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState<string>()
   const [confirm, setConfirm] = React.useState(false)
+  const [diagnostic, setDiagnostic] = React.useState(false)
   const ref = React.useRef<HTMLDivElement>(null)
   useDismiss(open, () => setOpen(false), ref)
 
@@ -190,10 +199,10 @@ function ScheduleControl(props: { presetId: string; disabled: boolean }) {
     <div className="diary-cron-control" ref={ref}>
       <button
         type="button"
-        className={`diary-meta-badge is-interactive diary-cron-badge is-${mode ?? 'loading'}`}
+        className={`diary-meta-badge is-interactive diary-cron-badge is-${mode ?? 'loading'}${data?.lastRun !== undefined && !data.lastRun.ok ? ' is-run-failed' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={label}
+        title={data?.lastRun !== undefined && !data.lastRun.ok ? `${label} · 上次未能落笔` : label}
         disabled={props.disabled || mode === 'unavailable'}
         onClick={() => setOpen((value) => !value)}
       >
@@ -215,6 +224,35 @@ function ScheduleControl(props: { presetId: string; disabled: boolean }) {
                   ? '定时服务或登记文件不可用，暂时不能修改。'
                   : `按 ${cronText(data?.cron ?? '')} 自动总结当天的对话并写入。`}
           </p>
+          {mode === 'managed' ? (
+            <dl className="diary-cron-status" aria-live="polite">
+              <div className="diary-cron-status-row">
+                <dt>下次</dt>
+                <dd>{data?.next !== undefined ? runStamp(data.next) : data?.status === 'paused' ? '已暂停' : '等待登记'}</dd>
+              </div>
+              <div className="diary-cron-status-row">
+                <dt>上次</dt>
+                <dd>{data?.lastRun ? `${runStamp(data.lastRun.at)} ${data.lastRun.ok ? '已生成' : '未能落笔'}` : '还没有运行记录'}</dd>
+              </div>
+              <div className="diary-cron-status-row">
+                <dt>身份</dt>
+                <dd>{data?.actor ? (data.actor.name ? `主人（${data.actor.name}）` : '主人') : '未绑定主人，定时无法调用工具'}</dd>
+              </div>
+            </dl>
+          ) : null}
+          {data?.lastRun !== undefined && !data.lastRun.ok ? (
+            <div className="diary-cron-diagnostic">
+              <button
+                type="button"
+                className="diary-cron-link"
+                aria-expanded={diagnostic}
+                onClick={() => setDiagnostic((value) => !value)}
+              >
+                {diagnostic ? '收起原因' : '查看原因'}
+              </button>
+              {diagnostic ? <p>{data.lastRun.error ?? '运行未完成'}</p> : null}
+            </div>
+          ) : null}
           <div className="diary-menu-sep" />
           {mode === 'cancelled' ? (
             <MenuItem icon={Play} label={busy === 'enable' ? '启用中…' : '重新启用定时'} disabled={busy !== undefined} onClick={() => void act('enable')} />

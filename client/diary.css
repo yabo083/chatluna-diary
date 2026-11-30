@@ -1667,6 +1667,7 @@ button.diary-meta-badge.is-interactive:active {
 
 .diary-cron-pop {
   width: 250px;
+  max-width: min(280px, calc(100vw - 24px));
   padding: 8px;
 }
 
@@ -1676,6 +1677,79 @@ button.diary-meta-badge.is-interactive:active {
   color: var(--muted-foreground);
   font-size: 10px;
   line-height: 1.5;
+}
+
+/* Last/next run and the run identity: three quiet rows, one warning dot on the badge. */
+.diary-cron-badge.is-run-failed {
+  color: color-mix(in srgb, var(--destructive, #c43c3c) 72%, var(--foreground));
+}
+
+.diary-cron-badge.is-run-failed::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.diary-cron-status {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 6px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+.diary-cron-status-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.diary-cron-status dt {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.diary-cron-status dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.diary-cron-diagnostic {
+  margin: 0 8px 6px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--destructive, #c43c3c) 24%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--destructive, #c43c3c) 6%, var(--card));
+}
+
+.diary-cron-diagnostic p {
+  margin: 4px 0 0;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.diary-cron-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: color-mix(in srgb, var(--destructive, #c43c3c) 70%, var(--foreground));
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.diary-cron-link:hover {
+  text-decoration: underline;
 }
 
 .diary-cron-confirm {

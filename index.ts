@@ -31,6 +31,7 @@ import {
 } from './schedule-state.ts'
 import { extractMedia, extractText, renderDigest } from './context-digest.ts'
 import { formatNewEntry, parseDiaryDay, removeDiaryEntry, updateDiaryEntry } from './entry-format.ts'
+import { actorOfOwner, sameActor, scheduleActorOf, trimRunError, type ScheduleActor } from './schedule-actor.ts'
 import { currentPresetEntries } from './preset-scope.ts'
 import {
   DIARY_INDEX_DEFAULT_LIMIT,
@@ -1496,6 +1497,30 @@ async function removeJobInternal(ctx, id) {
   }
 }
 
+/** Replace a job with the same definition but under the given actor; keeps pause state. */
+async function recreateOwnedJob(ctx, job, actor: ScheduleActor, prompt: string) {
+  const status = job.status === 'paused' ? 'paused' : 'active'
+  await removeJobInternal(ctx, job.id)
+  try {
+    return await ctx.schedule.set({
+      id: randomUUID(),
+      key: job.key,
+      owner: { by: 'plugin', id: name, actor },
+      category: 'diary',
+      trigger: { kind: 'cron', cron: settings.dailyCron },
+      action: { kind: 'run', prompt, deliver: 'none', session: 'job' },
+      status
+    })
+  } catch (error) {
+    ctx.logger.warn(
+      'diary job %s could not be re-created under the owner: %s',
+      job.id,
+      error instanceof Error ? error.message : String(error)
+    )
+    return undefined
+  }
+}
+
 /**
  * Reconcile one book. Existing jobs are only `update`d: `set()` would replace a
  * paused job with a fresh active one (schedule/lib/index.js:899-943), and a
@@ -1507,6 +1532,13 @@ async function reconcileBooks(ctx) {
   if (registry === null) return
   const presets = ctx.get('presets')?.list()
   if (presets === undefined) return
+  // Scheduled runs need a person to act as: without an actor the permission
+  // layer denies every tool call ("No approver can be reached"). The bound
+  // owner is that person; a missing owner is reported instead of hidden.
+  const actor = scheduleActorOf(ctx)
+  if (actor === undefined) {
+    ctx.logger.warn('diary: no bound owner is configured; scheduled diary runs cannot call tools until one is set up')
+  }
   let dirty = false
   const jobs = ctx.schedule.list({ owner: 'plugin' }).filter((job) =>
     job.owner.id === name && job.key !== undefined && job.key.startsWith(JOB_PREFIX) && job.conversationKey === undefined
@@ -1553,7 +1585,7 @@ async function reconcileBooks(ctx) {
         await ctx.schedule.set({
           id,
           key: `${JOB_PREFIX}${record.id}`,
-          owner: { by: 'plugin', id: name },
+          owner: { by: 'plugin', id: name, ...(actor === undefined ? {} : { actor }) },
           category: 'diary',
           trigger: { kind: 'cron', cron: settings.dailyCron },
           action: { kind: 'run', prompt, deliver: 'none', session: 'job' },
@@ -1582,6 +1614,25 @@ async function reconcileBooks(ctx) {
       continue
     }
     if (job === undefined) continue
+    // Jobs created before the permission rework carry no actor and every tool
+    // call from them is denied. Re-create the job under the owner (same key,
+    // same trigger/prompt, same paused state) so the next firing works.
+    if (actor !== undefined && !sameActor(job.owner?.actor, actor)) {
+      const recreated = await recreateOwnedJob(ctx, job, actor, prompt)
+      if (recreated !== undefined) {
+        const row = registry.books[record.id]
+        registry.books[record.id] = {
+          state: 'managed',
+          jobId: recreated.id,
+          status: recreated.status === 'paused' ? 'paused' : 'active',
+          rev: (row?.rev ?? 0) + 1
+        }
+        registry.rev += 1
+        ctx.logger.info('diary job for %s re-created under owner %s', record.id, actor.platform)
+        dirty = true
+      }
+      continue
+    }
     const row = registry.books[record.id]
     if (row?.state !== 'managed' || row.jobId !== job.id) {
       registry.books[record.id] = {
@@ -1665,6 +1716,9 @@ async function scheduleView(ctx, preset) {
   if (row?.state === 'cancelled') return { ...base, mode: 'cancelled', status: null, rev: row.rev }
   const job = ownJobOf(ctx, preset)
   if (job !== undefined) {
+    const actor = actorOfOwner(job.owner?.actor)
+    const last = await ctx.schedule.runsOf(job.id, 1).then((rows) => rows[0], () => undefined)
+    const ok = last?.ok === true
     return {
       ...base,
       mode: 'managed',
@@ -1672,6 +1726,10 @@ async function scheduleView(ctx, preset) {
       jobId: job.id,
       cron: job.trigger?.kind === 'cron' ? job.trigger.cron : settings.dailyCron,
       next: job.next,
+      actor: actor === undefined ? null : { ...(actor.name === undefined ? {} : { name: actor.name }) },
+      ...(last === undefined
+        ? {}
+        : { lastRun: { at: last.at, ok, ...(ok ? {} : { error: trimRunError(last.error) ?? '运行未完成' }) } }),
       rev: row?.rev ?? 0
     }
   }

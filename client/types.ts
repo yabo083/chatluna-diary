@@ -84,6 +84,10 @@ export interface DiaryScheduleView {
   next?: number
   pending?: boolean
   rev?: number
+  /** Who the scheduled run acts as; null when no owner is bound and tools are denied. */
+  actor?: { name?: string } | null
+  /** The newest run record, for the popover's last-run line. */
+  lastRun?: { at: number; ok: boolean; error?: string }
 }
 
 export interface DiaryEntryRow {
