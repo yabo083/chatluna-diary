@@ -7,7 +7,7 @@ import type { ScopeEntry, ScopeMessage } from './preset-scope.ts'
 /** Mirrors `bookId` in index.ts: unsafe or empty ids fall back to `default`. */
 const normalize = (value: unknown): string => {
   const id = typeof value === 'string' ? value.trim() : ''
-  return id === '' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) ? 'default' : id
+  return id === '' || !/^(?!.*\.\.)[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(id) ? 'default' : id
 }
 
 interface Fixture extends ScopeEntry {

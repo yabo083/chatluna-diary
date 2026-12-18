@@ -4,7 +4,7 @@ import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 import { Schema } from '@chatluna/schema'
 import { defineTool } from '@chatluna/tool'
-import { localTime, resolveFromBaseUrl } from '@chatluna/utils'
+import { localTime, resolveDataPath } from '@chatluna/utils'
 import { ApiError } from '@chatluna/server'
 import {
   hashContent,
@@ -46,7 +46,8 @@ export const name = 'chatluna-diary'
 export const inject = ['tools', 'presets', 'engines', 'chatluna_webui', 'schedule']
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
-const BOOK = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+/** Unicode preset ids are valid books; no `..`, separators, or leading dots. */
+const BOOK = /^(?!.*\.\.)[\p{L}\p{N}][\p{L}\p{N}._-]*$/u
 const MEDIA = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif|avif)$/i
 const MEDIA_MIME = {
   '.png': 'image/png',
@@ -203,7 +204,7 @@ function serialize(key, task) {
 }
 
 function rootDirectory(ctx) {
-  return resolveFromBaseUrl(ctx.baseUrl, 'data/chatluna/diary')
+  return resolveDataPath(ctx, undefined, 'diary')
 }
 
 /** One preset is one book; anything unsafe falls back to `default`. */
@@ -240,7 +241,7 @@ async function workspaceImage(ctx, value) {
   const raw = typeof value === 'string' ? value.trim() : ''
   if (raw === '') throw new ApiError('INVALID_ARGUMENT', 'path must not be empty')
   if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) throw new ApiError('INVALID_ARGUMENT', 'path must be a local workspace file')
-  const root = resolveFromBaseUrl(ctx.baseUrl, 'data/chatluna/agents-work')
+  const root = resolveDataPath(ctx, undefined, 'agents-work')
   const realRoot = await realpath(root).catch(() => null)
   if (realRoot === null) throw new ApiError('NOT_FOUND', 'agent workspace is missing')
   const target = resolve(isAbsolute(raw) ? raw : join(realRoot, raw))

@@ -13,7 +13,7 @@ const stubs = {
   'schema.ts': `class Builder { optional(){return this} required(){return this} default(){return this} label(){return this} description(){return this} min(){return this} max(){return this} role(){return this} collapse(){return this} }\nconst builder = () => new Builder()\nexport const Schema = { object: builder, boolean: builder, string: builder, number: builder, union: builder, array: builder, const: builder }\n`,
   'tool.ts': `export const defineTool = (definition) => definition\n`,
   'server.ts': `export class ApiError extends Error { constructor(code, message) { super(message); this.code = code } }\n`,
-  'utils.ts': `import { fileURLToPath } from 'node:url'\nconst pad = (value) => String(value).padStart(2, '0')\nexport function localTime(ts) { const d = new Date(ts); return \`\${d.getFullYear()}-\${pad(d.getMonth()+1)}-\${pad(d.getDate())} \${pad(d.getHours())}:\${pad(d.getMinutes())}:\${pad(d.getSeconds())}\` }\nexport function resolveFromBaseUrl(baseUrl, path) { return fileURLToPath(new URL(path, baseUrl)) }\n`
+  'utils.ts': `import { fileURLToPath } from 'node:url'\nimport { isAbsolute, join, resolve } from 'node:path'\nconst pad = (value) => String(value).padStart(2, '0')\nexport function localTime(ts) { const d = new Date(ts); return \`\${d.getFullYear()}-\${pad(d.getMonth()+1)}-\${pad(d.getDate())} \${pad(d.getHours())}:\${pad(d.getMinutes())}:\${pad(d.getSeconds())}\` }\nexport function baseDirOf(ctx) { return ctx?.baseUrl ? resolve(fileURLToPath(new URL('.', ctx.baseUrl))) : process.cwd() }\nconst resolveFrom = (base, target) => isAbsolute(target) ? target : resolve(base, target)\nexport function dataDirOf(ctx) { const chatluna = ctx?.get?.('chatluna'); if (chatluna && typeof chatluna === 'object' && typeof chatluna.dataDir === 'string') return resolveFrom(baseDirOf(ctx), chatluna.dataDir); return resolveFrom(baseDirOf(ctx), process.env.CHATLUNA_DATA || 'data/chatluna') }\nexport function resolveDataPath(ctx, configured, ...defaultSegments) { if (configured) return resolveFrom(baseDirOf(ctx), configured); return join(dataDirOf(ctx), ...defaultSegments) }\n`
 }
 for (const [name, body] of Object.entries(stubs)) await writeFile(join(stub, name), body)
 
@@ -29,7 +29,7 @@ source = source
   .replaceAll(`from '@chatluna/server'`, `from ${JSON.stringify(serverUrl)}`)
   .replaceAll(`from '@chatluna/utils'`, `from ${JSON.stringify(utilsUrl)}`)
   .replaceAll(/from '(\.[^']+)'/g, (_, spec) => `from ${JSON.stringify(pathToFileURL(join(repo, spec)).href)}`)
-source += `\nexport const __test = { readTool, createManageTool, diaryIndex, formatBook, removeDays, exportDays, readDay, readMarks, writeMarks, collectDayMessages, writeEntry, updateEntry, removeEntry, removeDay, restoreCommit, setMark, removeMark, readCommits, readSnapshot, revisionOf, deletedDays }\n`
+source += `\nexport const __test = { readTool, createManageTool, diaryIndex, formatBook, removeDays, exportDays, readDay, readMarks, writeMarks, collectDayMessages, writeEntry, updateEntry, removeEntry, removeDay, restoreCommit, setMark, removeMark, readCommits, readSnapshot, revisionOf, deletedDays, bookId, rootDirectory, workspaceImage }\n`
 const generated = join(scratch, 'index.ts')
 await writeFile(generated, source)
 // Runtime-selected generated module: the test rewrites @chatluna imports to
@@ -431,4 +431,29 @@ test('a mark is not persisted when the day cannot be read', async () => {
   )
   assert.deepEqual(await S.readMarks(ctx, 'mark-read'), {})
   assert.equal((await S.readCommits(dir)).length, 0)
+})
+test('data paths follow the shared data dir API and books accept Unicode preset ids', async () => {
+  const root = await mkdtemp(join(scratch, 'book-unicode-'))
+  const ctx = ctxFor(root)
+  assert.equal(S.rootDirectory(ctx), join(root, 'data/chatluna/diary'))
+  assert.equal(S.rootDirectory(ctxFor(root, { chatluna: { dataDir: 'custom-data' } })), join(root, 'custom-data/diary'))
+
+  assert.equal(S.bookId('希羽'), '希羽')
+  assert.equal(S.bookId('默认.1'), '默认.1')
+  for (const bad of ['..', 'a..b', '.hidden', 'a/b', 'a\\b', 'bad id']) assert.equal(S.bookId(bad), 'default')
+
+  const dir = await makeBook(root, '希羽')
+  await writeFile(join(dir, '2020-01-01.md'), '# 2020-01-01\n\n正文\n')
+  assert.match(await S.readDay(ctx, '希羽', '2020-01-01'), /正文/)
+
+  const work = join(root, 'data/chatluna/agents-work')
+  await mkdir(work, { recursive: true })
+  await writeFile(join(work, 'tiny.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  const image = await S.workspaceImage(ctx, 'tiny.png')
+  assert.equal(image.ext, '.png')
+  const customRoot = join(root, 'custom-data', 'agents-work')
+  await mkdir(customRoot, { recursive: true })
+  await writeFile(join(customRoot, 'custom.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  const customImage = await S.workspaceImage(ctxFor(root, { chatluna: { dataDir: 'custom-data' } }), 'custom.png')
+  assert.equal(customImage.ext, '.png')
 })

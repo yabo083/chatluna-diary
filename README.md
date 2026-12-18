@@ -64,7 +64,7 @@ data/chatluna/diary/.schedule-v1.json
                      per-book schedule registry and cancel tombstones
 ```
 
-`presetId` is sanitized to `[A-Za-z0-9][A-Za-z0-9._-]*`; anything else falls back to `default`. A normal chat cannot write another preset's book; only the scheduled runner may pass `presetId` for its own job. If a conversation switched presets in place, only entries after the most recent `chatluna:preset` switch are eligible for the current preset; earlier segments are discarded rather than mixed into the diary.
+`presetId` is sanitized to Unicode letters/numbers (with no `..`, separators, or leading dots), i.e. `/^(?!.*\.\.)[\p{L}\p{N}][\p{L}\p{N}._-]*$/u`; anything else falls back to `default`. A normal chat cannot write another preset's book; only the scheduled runner may pass `presetId` for its own job. If a conversation switched presets in place, only entries after the most recent `chatluna:preset` switch are eligible for the current preset; earlier segments are discarded rather than mixed into the diary.
 
 Each day file is capped at 1 MiB for normal reads and writes. A legacy day above the cap is unreadable to `read` and `export` and is skipped by `format`; deleting it is refused rather than losing text the history cannot record. `marks.json` is capped at 1 MiB; on repair, a damaged or oversized marks file is moved aside to a timestamped backup.
 
